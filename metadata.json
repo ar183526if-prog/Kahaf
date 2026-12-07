@@ -1,0 +1,6 @@
+{
+  "name": "Kahaf",
+  "description": "A dark-themed community feed for thoughtful writing, discussions, and member exchange.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

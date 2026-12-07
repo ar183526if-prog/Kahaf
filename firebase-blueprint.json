@@ -1,0 +1,417 @@
+{
+  "entities": {
+    "Member": {
+      "title": "Member",
+      "description": "Public non-PII profile for an authenticated Kahaf community member.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the member."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Public display name shown alongside posts and comments."
+        },
+        "bio": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 180,
+          "description": "Optional short community bio."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the member profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the member profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "bio", "joinedAt", "updatedAt"]
+    },
+    "Post": {
+      "title": "Post",
+      "description": "A community feed post authored by a verified Kahaf member.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the post author."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the author at post creation."
+        },
+        "topic": {
+          "type": "string",
+          "enum": ["General", "Craft", "Design", "Engineering", "Reading", "Ideas"],
+          "description": "Community topic category for filtering the feed."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000,
+          "description": "Main body text of the post."
+        },
+        "mediaUrl": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 300,
+          "pattern": "^/api/feed/media/[a-f0-9]{24}\\.(jpg|png|webp|gif|mp4|webm|mov)$",
+          "description": "Optional uploaded photo or video media path."
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["image", "video"],
+          "description": "Media type for the optional attached photo or video."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["community"],
+          "description": "Visibility scope of the post."
+        },
+        "likesCount": {
+          "type": "integer",
+          "description": "Cached non-negative like count synchronized atomically with postLikes."
+        },
+        "commentsCount": {
+          "type": "integer",
+          "description": "Cached non-negative comment count synchronized atomically with comments."
+        },
+        "lastCommentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID of the comment created or deleted in the latest atomic comment batch."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the post was published."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest post update."
+        }
+      },
+      "required": [
+        "authorId",
+        "authorName",
+        "topic",
+        "content",
+        "visibility",
+        "likesCount",
+        "commentsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Story": {
+      "title": "Story",
+      "description": "A Facebook-style photo or video story shared by a verified Kahaf member.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the story author."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the story author."
+        },
+        "mediaUrl": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 300,
+          "pattern": "^/api/feed/media/[a-f0-9]{24}\\.(jpg|png|webp|gif|mp4|webm|mov)$",
+          "description": "Uploaded photo or video media path for the story."
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["image", "video"],
+          "description": "Whether the story is a photo or video."
+        },
+        "caption": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200,
+          "description": "Optional short caption shown on the story."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["community"],
+          "description": "Visibility scope of the story."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the story was published."
+        }
+      },
+      "required": [
+        "authorId",
+        "authorName",
+        "mediaUrl",
+        "mediaType",
+        "caption",
+        "visibility",
+        "createdAt"
+      ]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "A reply on a community post inside the post's comments subcollection.",
+      "type": "object",
+      "properties": {
+        "postId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent post document ID."
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the comment author."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the comment author."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 800,
+          "description": "Text content of the comment."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the comment was created."
+        }
+      },
+      "required": ["postId", "authorId", "authorName", "content", "createdAt"]
+    },
+    "PostLike": {
+      "title": "PostLike",
+      "description": "Atomic like record linking a member and a post.",
+      "type": "object",
+      "properties": {
+        "postId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Target post document ID."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the member who liked the post."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the like was recorded."
+        }
+      },
+      "required": ["postId", "userId", "createdAt"]
+    },
+    "Reel": {
+      "title": "Reel",
+      "description": "A shared Instagram Reel link posted by a verified Kahaf community member.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the member who shared the Reel."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the member who shared the Reel."
+        },
+        "reelUrl": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 300,
+          "pattern": "^(https://(www\\.)?instagram\\.com/(reel|reels|p)/[a-zA-Z0-9_\\-]+/?|/api/reels/media/[a-f0-9]{24}\\.(mp4|webm|mov))$",
+          "description": "Canonical Instagram Reel permalink or uploaded Reel media path."
+        },
+        "shortcode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Instagram Reel shortcode extracted from the permalink."
+        },
+        "caption": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Optional note or caption shared alongside the Reel."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["community"],
+          "description": "Visibility scope of the shared Reel."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the Reel was shared."
+        }
+      },
+      "required": [
+        "authorId",
+        "authorName",
+        "reelUrl",
+        "shortcode",
+        "caption",
+        "visibility",
+        "createdAt"
+      ]
+    },
+    "ReelComment": {
+      "title": "ReelComment",
+      "description": "A community comment on a Reel stored in the Reel's comments subcollection.",
+      "type": "object",
+      "properties": {
+        "reelId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent Reel document ID."
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the comment author."
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the comment author."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 800,
+          "description": "Text content of the Reel comment."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the comment was created."
+        }
+      },
+      "required": ["reelId", "authorId", "authorName", "content", "createdAt"]
+    },
+    "ReelReaction": {
+      "title": "ReelReaction",
+      "description": "A member reaction on a Reel keyed by userId inside the Reel's reactions subcollection.",
+      "type": "object",
+      "properties": {
+        "reelId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent Reel document ID."
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the reacting member."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["love", "care", "like", "haha", "angry", "sad"],
+          "description": "Reaction type selected by the member."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the reaction was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the reaction was last updated."
+        }
+      },
+      "required": ["reelId", "userId", "type", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/members/{memberId}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Public non-PII profiles of Kahaf community members."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/Post" },
+      "description": "Shared community social feed posts."
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Comments attached to a specific community post."
+    },
+    "/postLikes/{likeId}": {
+      "schema": { "$ref": "#/entities/PostLike" },
+      "description": "Individual like records keyed deterministically as {postId}_{userId}."
+    },
+    "/reels/{reelId}": {
+      "schema": { "$ref": "#/entities/Reel" },
+      "description": "Community-shared Instagram Reels feed."
+    },
+    "/reels/{reelId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/ReelComment" },
+      "description": "Comments attached to a specific shared or uploaded Reel."
+    },
+    "/reels/{reelId}/reactions/{userId}": {
+      "schema": { "$ref": "#/entities/ReelReaction" },
+      "description": "Member reactions (love, care, like, haha, angry, sad) keyed by userId under each Reel."
+    },
+    "/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/Story" },
+      "description": "Facebook-style photo and video stories shared by Kahaf members."
+    }
+  }
+}

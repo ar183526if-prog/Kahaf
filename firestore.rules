@@ -1,0 +1,467 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidMember(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'bio', 'joinedAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'bio', 'joinedAt', 'updatedAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.bio is string && data.bio.size() <= 180
+        && data.joinedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPost(data) {
+      return data.keys().hasAll([
+          'authorId',
+          'authorName',
+          'topic',
+          'content',
+          'visibility',
+          'likesCount',
+          'commentsCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId',
+          'authorName',
+          'topic',
+          'content',
+          'mediaUrl',
+          'mediaType',
+          'visibility',
+          'likesCount',
+          'commentsCount',
+          'lastCommentId',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.topic in ['General', 'Craft', 'Design', 'Engineering', 'Reading', 'Ideas']
+        && data.content is string && data.content.size() <= 2000
+        && (data.content.size() >= 1 || ('mediaUrl' in data))
+        && (
+          (!('mediaUrl' in data) && !('mediaType' in data))
+          || (
+            ('mediaUrl' in data) && ('mediaType' in data)
+            && data.mediaUrl is string && data.mediaUrl.size() >= 20 && data.mediaUrl.size() <= 300
+            && data.mediaUrl.matches('^/api/feed/media/[a-f0-9]{24}\\.(jpg|png|webp|gif|mp4|webm|mov)$')
+            && data.mediaType in ['image', 'video']
+          )
+        )
+        && data.visibility == 'community'
+        && data.likesCount is int && data.likesCount >= 0
+        && data.commentsCount is int && data.commentsCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('lastCommentId' in data) || (data.lastCommentId is string && isValidId(data.lastCommentId)));
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll(['postId', 'authorId', 'authorName', 'content', 'createdAt'])
+        && data.keys().hasOnly(['postId', 'authorId', 'authorName', 'content', 'createdAt'])
+        && data.postId is string && isValidId(data.postId)
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 800
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPostLike(data) {
+      return data.keys().hasAll(['postId', 'userId', 'createdAt'])
+        && data.keys().hasOnly(['postId', 'userId', 'createdAt'])
+        && data.postId is string && isValidId(data.postId)
+        && data.userId is string && isValidId(data.userId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReel(data) {
+      return data.keys().hasAll([
+          'authorId',
+          'authorName',
+          'reelUrl',
+          'shortcode',
+          'caption',
+          'visibility',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId',
+          'authorName',
+          'reelUrl',
+          'shortcode',
+          'caption',
+          'visibility',
+          'createdAt'
+        ])
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.reelUrl is string && data.reelUrl.size() >= 20 && data.reelUrl.size() <= 300
+        && (
+          data.reelUrl.matches('^https://(www\\.)?instagram\\.com/(reel|reels|p)/[a-zA-Z0-9_\\-]+/?$')
+          || data.reelUrl.matches('^/api/reels/media/[a-f0-9]{24}\\.(mp4|webm|mov)$')
+        )
+        && data.shortcode is string && data.shortcode.size() >= 1 && data.shortcode.size() <= 64 && data.shortcode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.caption is string && data.caption.size() <= 300
+        && data.visibility == 'community'
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReelComment(data) {
+      return data.keys().hasAll(['reelId', 'authorId', 'authorName', 'content', 'createdAt'])
+        && data.keys().hasOnly(['reelId', 'authorId', 'authorName', 'content', 'createdAt'])
+        && data.reelId is string && isValidId(data.reelId)
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 800
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReelReaction(data) {
+      return data.keys().hasAll(['reelId', 'userId', 'type', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['reelId', 'userId', 'type', 'createdAt', 'updatedAt'])
+        && data.reelId is string && isValidId(data.reelId)
+        && data.userId is string && isValidId(data.userId)
+        && data.type in ['love', 'care', 'like', 'haha', 'angry', 'sad']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStory(data) {
+      return data.keys().hasAll([
+          'authorId',
+          'authorName',
+          'mediaUrl',
+          'mediaType',
+          'caption',
+          'visibility',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId',
+          'authorName',
+          'mediaUrl',
+          'mediaType',
+          'caption',
+          'visibility',
+          'createdAt'
+        ])
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.mediaUrl is string && data.mediaUrl.size() >= 20 && data.mediaUrl.size() <= 300
+        && data.mediaUrl.matches('^/api/feed/media/[a-f0-9]{24}\\.(jpg|png|webp|gif|mp4|webm|mov)$')
+        && data.mediaType in ['image', 'video']
+        && data.caption is string && data.caption.size() <= 200
+        && data.visibility == 'community'
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Public non-PII community member profiles
+    match /members/{memberId} {
+      allow get: if isVerified() && isValidId(memberId);
+      allow list: if isVerified() && request.query.limit != null && request.query.limit <= 50;
+
+      allow create: if isVerified()
+        && isValidId(memberId)
+        && memberId == request.auth.uid
+        && isValidMember(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().joinedAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(memberId)
+        && memberId == request.auth.uid
+        && isValidMember(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bio', 'updatedAt'])
+        && incoming().uid == existing().uid
+        && incoming().joinedAt == existing().joinedAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // Shared community posts
+    match /posts/{postId} {
+      allow get: if isVerified() && isValidId(postId) && (resource == null || existing().visibility == 'community');
+      allow list: if isVerified() && request.query.limit != null && request.query.limit <= 50;
+
+      allow create: if isVerified()
+        && isValidId(postId)
+        && isValidPost(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().likesCount == 0
+        && incoming().commentsCount == 0
+        && !('lastCommentId' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(postId)
+        && isValidPost(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().authorName == existing().authorName
+        && incoming().visibility == existing().visibility
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Author edits post content or topic
+          (
+            existing().authorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'topic', 'updatedAt'])
+            && incoming().likesCount == existing().likesCount
+            && incoming().commentsCount == existing().commentsCount
+          ) ||
+          // Action 2: Member likes the post (atomic with /postLikes/{postId}_{uid} create)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && incoming().likesCount == existing().likesCount + 1
+            && incoming().commentsCount == existing().commentsCount
+            && !exists(/databases/$(database)/documents/postLikes/$(postId + '_' + request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/postLikes/$(postId + '_' + request.auth.uid))
+          ) ||
+          // Action 3: Member unlikes the post (atomic with /postLikes/{postId}_{uid} delete)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && incoming().likesCount == existing().likesCount - 1
+            && incoming().commentsCount == existing().commentsCount
+            && exists(/databases/$(database)/documents/postLikes/$(postId + '_' + request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/postLikes/$(postId + '_' + request.auth.uid))
+          ) ||
+          // Action 4: Member adds a comment (atomic with comment create)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'lastCommentId', 'updatedAt'])
+            && incoming().likesCount == existing().likesCount
+            && incoming().commentsCount == existing().commentsCount + 1
+            && ('lastCommentId' in incoming())
+            && !exists(/databases/$(database)/documents/posts/$(postId)/comments/$(incoming().lastCommentId))
+            && existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(incoming().lastCommentId))
+          ) ||
+          // Action 5: Comment author deletes their comment (atomic with comment delete)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'lastCommentId', 'updatedAt'])
+            && incoming().likesCount == existing().likesCount
+            && incoming().commentsCount == existing().commentsCount - 1
+            && ('lastCommentId' in incoming())
+            && exists(/databases/$(database)/documents/posts/$(postId)/comments/$(incoming().lastCommentId))
+            && !existsAfter(/databases/$(database)/documents/posts/$(postId)/comments/$(incoming().lastCommentId))
+            && get(/databases/$(database)/documents/posts/$(postId)/comments/$(incoming().lastCommentId)).data.authorId == request.auth.uid
+          )
+        );
+
+      allow delete: if isVerified()
+        && isValidId(postId)
+        && existing().authorId == request.auth.uid;
+
+      // Comments subcollection anchored to parent post
+      match /comments/{commentId} {
+        allow get: if isVerified()
+          && isValidId(postId)
+          && isValidId(commentId);
+
+        allow list: if isVerified()
+          && isValidId(postId)
+          && request.query.limit != null
+          && request.query.limit <= 100;
+
+        allow create: if isVerified()
+          && isValidId(postId)
+          && isValidId(commentId)
+          && isValidComment(incoming())
+          && incoming().postId == postId
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/posts/$(postId))
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.commentsCount == get(/databases/$(database)/documents/posts/$(postId)).data.commentsCount + 1
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.lastCommentId == commentId;
+
+        allow update: if false;
+
+        allow delete: if isVerified()
+          && isValidId(postId)
+          && isValidId(commentId)
+          && existing().authorId == request.auth.uid
+          && (
+            !existsAfter(/databases/$(database)/documents/posts/$(postId))
+            || (
+              getAfter(/databases/$(database)/documents/posts/$(postId)).data.commentsCount == get(/databases/$(database)/documents/posts/$(postId)).data.commentsCount - 1
+              && getAfter(/databases/$(database)/documents/posts/$(postId)).data.lastCommentId == commentId
+            )
+          );
+      }
+    }
+
+    // Individual like records keyed as {postId}_{userId}
+    match /postLikes/{likeId} {
+      allow get: if isVerified()
+        && isValidId(likeId)
+        && (resource == null || existing().userId == request.auth.uid);
+
+      allow list: if isVerified()
+        && existing().userId == request.auth.uid
+        && request.query.limit != null
+        && request.query.limit <= 200;
+
+      allow create: if isVerified()
+        && isValidId(likeId)
+        && isValidPostLike(incoming())
+        && incoming().userId == request.auth.uid
+        && likeId == incoming().postId + '_' + request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/posts/$(incoming().postId))
+        && getAfter(/databases/$(database)/documents/posts/$(incoming().postId)).data.likesCount == get(/databases/$(database)/documents/posts/$(incoming().postId)).data.likesCount + 1;
+
+      allow update: if false;
+
+      allow delete: if isVerified()
+        && isValidId(likeId)
+        && existing().userId == request.auth.uid
+        && (
+          !existsAfter(/databases/$(database)/documents/posts/$(existing().postId))
+          || getAfter(/databases/$(database)/documents/posts/$(existing().postId)).data.likesCount == get(/databases/$(database)/documents/posts/$(existing().postId)).data.likesCount - 1
+        );
+    }
+
+    // Community-shared Instagram Reels
+    match /reels/{reelId} {
+      allow get: if isVerified() && isValidId(reelId) && (resource == null || existing().visibility == 'community');
+      allow list: if isVerified() && request.query.limit != null && request.query.limit <= 50;
+
+      allow create: if isVerified()
+        && isValidId(reelId)
+        && isValidReel(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isVerified()
+        && isValidId(reelId)
+        && existing().authorId == request.auth.uid;
+
+      // Comments subcollection anchored to parent Reel
+      match /comments/{commentId} {
+        allow get: if isVerified()
+          && isValidId(reelId)
+          && isValidId(commentId)
+          && exists(/databases/$(database)/documents/reels/$(reelId));
+
+        allow list: if isVerified()
+          && isValidId(reelId)
+          && request.query.limit != null
+          && request.query.limit <= 100
+          && exists(/databases/$(database)/documents/reels/$(reelId));
+
+        allow create: if isVerified()
+          && isValidId(reelId)
+          && isValidId(commentId)
+          && isValidReelComment(incoming())
+          && incoming().reelId == reelId
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/reels/$(reelId));
+
+        allow update: if false;
+
+        allow delete: if isVerified()
+          && isValidId(reelId)
+          && isValidId(commentId)
+          && existing().authorId == request.auth.uid;
+      }
+
+      // Member reaction subcollection keyed by userId under parent Reel
+      match /reactions/{userId} {
+        allow get: if isVerified()
+          && isValidId(reelId)
+          && isValidId(userId)
+          && exists(/databases/$(database)/documents/reels/$(reelId));
+
+        allow list: if isVerified()
+          && isValidId(reelId)
+          && request.query.limit != null
+          && request.query.limit <= 200
+          && exists(/databases/$(database)/documents/reels/$(reelId));
+
+        allow create: if isVerified()
+          && isValidId(reelId)
+          && isValidId(userId)
+          && userId == request.auth.uid
+          && isValidReelReaction(incoming())
+          && incoming().reelId == reelId
+          && incoming().userId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/reels/$(reelId));
+
+        allow update: if isVerified()
+          && isValidId(reelId)
+          && isValidId(userId)
+          && userId == request.auth.uid
+          && existing().userId == request.auth.uid
+          && isValidReelReaction(incoming())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['type', 'updatedAt'])
+          && incoming().reelId == existing().reelId
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/reels/$(reelId));
+
+        allow delete: if isVerified()
+          && isValidId(reelId)
+          && isValidId(userId)
+          && existing().userId == request.auth.uid;
+      }
+    }
+
+    // Facebook-style community photo/video stories
+    match /stories/{storyId} {
+      allow get: if isVerified() && isValidId(storyId) && (resource == null || existing().visibility == 'community');
+      allow list: if isVerified() && request.query.limit != null && request.query.limit <= 50;
+
+      allow create: if isVerified()
+        && isValidId(storyId)
+        && isValidStory(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isVerified()
+        && isValidId(storyId)
+        && existing().authorId == request.auth.uid;
+    }
+  }
+}
